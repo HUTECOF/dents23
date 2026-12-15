@@ -107,7 +107,9 @@ export default function AutorizacionConsentimientoPage() {
   const [errors, setErrors] = useState<{ [k: string]: string }>({})
   const [borradorListo, setBorradorListo] = useState(false)
 
-  const tipoPaciente = typeof window !== "undefined" ? localStorage.getItem("tipoPaciente") : null
+  // Se lee después de montar para no desincronizar el HTML del servidor con el del navegador
+  const [tipoPaciente, setTipoPaciente] = useState<string | null>(null)
+  useEffect(() => setTipoPaciente(localStorage.getItem("tipoPaciente")), [])
   const nextRoute = tipoPaciente === "bancario" ? "/contrato-bancario" : "/consentimiento"
   const nextLabel = tipoPaciente === "bancario" ? "Guardar y seguir: Contrato" : "Guardar y seguir: Consentimiento"
 

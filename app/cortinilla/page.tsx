@@ -9,8 +9,10 @@ import {
   AlertCircle,
   ChevronRight,
   Stethoscope,
+  FlaskConical,
 } from "lucide-react"
 import { NormativaDialog, NORMATIVAS } from "@/components/normativa-dialog"
+import { empezarModoPrueba, isModoPrueba, salirModoPrueba } from "@/lib/modo-prueba"
 
 export default function CortinillaPage() {
   return (
@@ -110,7 +112,14 @@ export default function CortinillaPage() {
         </div>
 
         <div className="mt-10 flex flex-col items-center gap-4">
-          <Link href="/historia-clinica" className="w-full">
+          <Link
+            href="/historia-clinica"
+            className="w-full"
+            onClick={() => {
+              // Registro real: si quedó activo el modo prueba, se apaga
+              if (isModoPrueba()) salirModoPrueba()
+            }}
+          >
             <Button
               size="lg"
               className="w-full bg-gradient-to-r from-[#0891B2] to-[#0E7490] hover:from-[#0E7490] hover:to-[#155E75] text-white text-lg py-6 rounded-full shadow-lg shadow-cyan-200/50"
@@ -122,6 +131,17 @@ export default function CortinillaPage() {
           <p className="text-xs text-slate-400">
             Al continuar, acepta los avisos y la política de privacidad.
           </p>
+          <Link href="/historia-clinica" onClick={() => empezarModoPrueba()} className="w-full">
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full rounded-full border-amber-300 bg-amber-50 py-5 text-amber-900 hover:bg-amber-100"
+            >
+              <FlaskConical className="mr-2 h-5 w-5" />
+              Modo prueba (capacitación)
+            </Button>
+          </Link>
+          <p className="-mt-2 text-xs text-slate-400">Recorre todo el sistema e imprime; nada se guarda en el CRM.</p>
         </div>
       </motion.div>
     </div>

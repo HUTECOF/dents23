@@ -202,10 +202,9 @@ export default function ConsentimientoPage() {
   }
 
   const finalizar = () => {
-    const prueba = isModoPrueba()
     patientDataStore.clearAll()
     salirModoPrueba()
-    window.location.href = prueba ? "/modo-prueba" : "/"
+    window.location.href = "/"
   }
 
   // Mostrar animación de verificación
@@ -241,7 +240,9 @@ export default function ConsentimientoPage() {
           </motion.div>
           <h2 className="text-2xl font-bold text-foreground mb-2">¡Proceso Completado!</h2>
           <p className="text-muted-foreground mb-6 max-w-md mx-auto">
-            El expediente quedó guardado en el CRM. Imprime los documentos para que el paciente los firme en físico.
+            {isModoPrueba()
+              ? "Modo prueba: no se guardó nada en el CRM. Imprime los documentos para revisar cómo salen."
+              : "El expediente quedó guardado en el CRM. Imprime los documentos para que el paciente los firme en físico."}
           </p>
           <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
             <Button onClick={imprimirTodo} disabled={isPrinting} size="lg" className="bg-medical-teal hover:bg-medical-teal/90 text-white">

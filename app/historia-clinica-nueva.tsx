@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ChevronLeft, ChevronRight, Heart, User, Building2, Stethoscope, Calendar, Phone, Mail, MapPin, Check, Moon, Sun } from "lucide-react"
+import { ChevronLeft, ChevronRight, Heart, User, Building2, Stethoscope, Calendar, Phone, Mail, MapPin, Check, Moon, Sun, FlaskConical } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { generateFolio, getCurrentDate } from "@/lib/folio-generator"
@@ -20,6 +20,7 @@ import VideoIntro from "@/components/video-intro-simple"
 import { alertSystem } from "@/lib/alert-system"
 import { identifyDoctorByNip, saveHistoriaClinica } from "@/lib/supabase-helpers"
 import { patientDataStore } from "@/lib/patient-data-store"
+import { DEMO_EXTRAS, DEMO_HISTORIA_ID, DRAFT_PRUEBA, NIP_PRUEBA, activarModoPrueba, datosEjemploHistoria, isModoPrueba, salirModoPrueba } from "@/lib/modo-prueba"
 import Odontograma, { OdontogramaData, generateTratamientoText } from "@/components/odontograma"
 import SignaturePhotoCapture from "@/components/signature-photo-capture"
 
@@ -62,6 +63,9 @@ export default function HistoriaClinicaNueva() {
   const [assignedDoctorName, setAssignedDoctorName] = useState("")
   const [validatingNip, setValidatingNip] = useState(false)
   const [loadedDraft, setLoadedDraft] = useState(false)
+  // Modo prueba (capacitación): sin NIP y sin guardar en el CRM
+  const [prueba, setPrueba] = useState(() => typeof window !== "undefined" && isModoPrueba())
+  const draftKey = prueba ? DRAFT_PRUEBA : "historiaClinicaDraft"
   const [colorMode, setColorMode] = useState<"light" | "dark">("dark")
   
   // Generar folio y fecha automáticamente
@@ -366,7 +370,7 @@ export default function HistoriaClinicaNueva() {
     if (typeof window === "undefined" || loadedDraft) return
 
     try {
-      const stored = localStorage.getItem("historiaClinicaDraft")
+      const stored = localStorage.getItem(draftKey)
       if (stored) {
         const parsed = JSON.parse(stored)
         if (parsed.formData) setFormData((prev) => ({ ...prev, ...parsed.formData }))
@@ -388,7 +392,7 @@ export default function HistoriaClinicaNueva() {
   useEffect(() => {
     if (typeof window === "undefined" || !loadedDraft) return
     try {
-      localStorage.setItem("historiaClinicaDraft", JSON.stringify({
+      localStorage.setItem(draftKey, JSON.stringify({
         formData,
         odontogramaData,
         odontogramaFinalData,
@@ -424,7 +428,7 @@ export default function HistoriaClinicaNueva() {
   // Lo usan tanto "Continuar al Siguiente Paso" como "Finalizar".
   const guardarHistoriaYContinuar = async () => {
     if (guardandoHistoria) return
-    if (!nipVerified) {
+    if (!nipVerified && !prueba) {
       alert('⚠️ Por favor valida el NIP para continuar.')
       return
     }
@@ -438,14 +442,16 @@ export default function HistoriaClinicaNueva() {
     try {
       console.log('💾 Guardando Historia Clínica en Supabase...')
       
-      // Guardar en Supabase
-      const savedHistoria = await saveHistoriaClinica(formData, {
-        odontogramaData,
-        odontogramaFinalData,
-        notasMedico,
-        notasOdontogramaFinal,
-        planTratamiento,
-      }, nipValue)
+      // Guardar en Supabase (en modo prueba no se guarda nada en el CRM)
+      const savedHistoria = prueba
+        ? { id: DEMO_HISTORIA_ID, workflow_token: DEMO_HISTORIA_ID, datos_completos: null }
+        : await saveHistoriaClinica(formData, {
+            odontogramaData,
+            odontogramaFinalData,
+            notasMedico,
+            notasOdontogramaFinal,
+            planTratamiento,
+          }, nipValue)
       
       if (savedHistoria) {
         console.log('✅ Historia Clínica guardada en Supabase:', savedHistoria.id)
@@ -475,7 +481,7 @@ export default function HistoriaClinicaNueva() {
         localStorage.setItem('notasMedico', notasMedico)
         localStorage.setItem('odontogramaFinalData', JSON.stringify(odontogramaFinalData))
         localStorage.setItem('notasOdontogramaFinal', notasOdontogramaFinal)
-        localStorage.removeItem('historiaClinicaDraft')
+        localStorage.removeItem(draftKey)
         
         // Redirigir según el tipo de paciente
         switch (formData.tipoPaciente) {
@@ -501,6 +507,18 @@ export default function HistoriaClinicaNueva() {
       setGuardandoHistoria(false)
       alert('❌ Error al guardar la historia clínica. Por favor intenta de nuevo.')
     }
+  }
+
+  // Modo prueba: rellena todo el cuestionario con un paciente ficticio.
+  const llenarDatosEjemplo = () => {
+    setFormData(prev => ({ ...prev, ...(datosEjemploHistoria() as Partial<typeof prev>) }))
+    setOdontogramaData(DEMO_EXTRAS.odontogramaData as unknown as OdontogramaData)
+    setOdontogramaFinalData(DEMO_EXTRAS.odontogramaFinalData as unknown as OdontogramaData)
+    setNotasMedico(DEMO_EXTRAS.notasMedico)
+    setNotasOdontogramaFinal(DEMO_EXTRAS.notasOdontogramaFinal)
+    setPlanTratamiento(DEMO_EXTRAS.planTratamiento as typeof planTratamiento)
+    setCurrentSection(sections.length - 1)
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   const nextSection = () => {
@@ -593,6 +611,32 @@ export default function HistoriaClinicaNueva() {
           </h1>
           <p className="clinical-tagline text-lg sm:text-xl font-medium tracking-[0.28em]">WE SERVE PEOPLE</p>
         </motion.div>
+
+        {prueba && (
+          <div className="mx-auto mb-6 flex max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <FlaskConical className="h-5 w-5 shrink-0" />
+            <p className="min-w-0 flex-1">
+              <b>Modo prueba:</b> nada se guarda en el CRM y no se pide NIP. Al final podrás imprimir todos los documentos.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" onClick={llenarDatosEjemplo} className="bg-amber-600 text-white hover:bg-amber-700">
+                Llenar con datos de ejemplo
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="bg-white text-amber-900"
+                onClick={() => {
+                  salirModoPrueba()
+                  window.location.href = "/"
+                }}
+              >
+                Salir
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Stepper Progress Bar */}
         <motion.div
@@ -4187,8 +4231,20 @@ export default function HistoriaClinicaNueva() {
                         ) : (
                           <Button
                             type="button"
-                            disabled={validatingNip || nipValue.length < 6}
+                            disabled={validatingNip || (nipValue.length < 6 && nipValue !== NIP_PRUEBA)}
                             onClick={async () => {
+                              // NIP de pruebas: el registro pasa a modo prueba y no se guarda en el CRM
+                              if (nipValue === NIP_PRUEBA) {
+                                activarModoPrueba()
+                                // El borrador queda en el de pruebas; el real se descarta para no mezclarlo
+                                localStorage.removeItem("historiaClinicaDraft")
+                                setPrueba(true)
+                                setNipVerified(true)
+                                setAssignedDoctorName("Médico de prueba")
+                                handleInputChange("odontologoTratante", formData.odontologoTratante || "Médico de prueba")
+                                setNipError("")
+                                return
+                              }
                               setValidatingNip(true)
                               const doctor = await identifyDoctorByNip(nipValue)
                               setValidatingNip(false)
@@ -4212,9 +4268,16 @@ export default function HistoriaClinicaNueva() {
                       </div>
 
                       <div className="mt-2 text-center">
-                        {nipVerified && <p className="text-green-700 font-semibold">NIP correcto. Expediente asignado a {assignedDoctorName}.</p>}
+                        {nipVerified && (
+                          <p className="text-green-700 font-semibold">
+                            {prueba && nipValue === NIP_PRUEBA
+                              ? "NIP de pruebas: este registro NO se guardará en el CRM."
+                              : `NIP correcto. Expediente asignado a ${assignedDoctorName}.`}
+                          </p>
+                        )}
                         {!nipVerified && nipError && <p className="text-red-600 font-semibold">{nipError}</p>}
                         {!nipVerified && !nipError && <p className="text-gray-600 text-sm">El NIP identifica al médico responsable del expediente.</p>}
+                        {prueba && !nipVerified && <p className="mt-1 text-amber-700 font-semibold text-sm">Modo prueba: el NIP no es obligatorio.</p>}
                       </div>
                     </div>
 
@@ -4223,7 +4286,7 @@ export default function HistoriaClinicaNueva() {
                       <p className="text-base text-teal-700 text-center">Seleccione el tipo de paciente para continuar con el proceso correspondiente</p>
                     </div>
 
-                    {nipVerified ? (
+                    {nipVerified || prueba ? (
                       <TipoPacienteSelector
                         label="Seleccione el tipo de paciente"
                         value={formData.tipoPaciente}
@@ -4236,7 +4299,7 @@ export default function HistoriaClinicaNueva() {
                       </div>
                     )}
 
-                    {nipVerified && formData.tipoPaciente && (
+                    {(nipVerified || prueba) && formData.tipoPaciente && (
                       <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -4261,7 +4324,7 @@ export default function HistoriaClinicaNueva() {
                     <div className="pt-6">
                       <Button
                         type="button"
-                        disabled={!nipVerified || !formData.tipoPaciente || guardandoHistoria}
+                        disabled={(!nipVerified && !prueba) || !formData.tipoPaciente || guardandoHistoria}
                         onClick={guardarHistoriaYContinuar}
                         size="lg"
                         className="w-full bg-gradient-to-r from-[#0891B2] to-[#0E7490] hover:from-[#0E7490] hover:to-[#155E75] text-white text-xl py-6 disabled:opacity-50 disabled:cursor-not-allowed"

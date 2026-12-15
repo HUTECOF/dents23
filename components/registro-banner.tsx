@@ -32,7 +32,7 @@ export function RegistroBanner() {
           className="bg-white"
           onClick={() => {
             salirModoPrueba()
-            window.location.href = "/modo-prueba"
+            window.location.href = "/"
           }}
         >
           Salir del modo prueba

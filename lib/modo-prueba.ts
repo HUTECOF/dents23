@@ -2,8 +2,16 @@
 // y probar la impresión sin guardar nada en el CRM.
 
 export const DEMO_HISTORIA_ID = "modo-prueba"
+const FLAG = "modoPrueba"
+// Borrador de la historia clínica en modo prueba (separado del borrador real)
+export const DRAFT_PRUEBA = "historiaClinicaDraftPrueba"
+// NIP de pruebas: al final de la historia clínica cambia el registro a modo prueba
+// (no se guarda en el CRM). No pertenece a ningún médico real.
+export const NIP_PRUEBA = "0028"
 
 const KEYS = [
+  FLAG,
+  DRAFT_PRUEBA,
   "historiaClinicaData",
   "historiaClinicaId",
   "historiaClinicaWorkflowToken",
@@ -21,7 +29,19 @@ const KEYS = [
 export function isModoPrueba(historiaClinicaId?: string | null) {
   if (historiaClinicaId) return historiaClinicaId === DEMO_HISTORIA_ID
   if (typeof window === "undefined") return false
-  return localStorage.getItem("historiaClinicaId") === DEMO_HISTORIA_ID
+  return localStorage.getItem(FLAG) === "1" || localStorage.getItem("historiaClinicaId") === DEMO_HISTORIA_ID
+}
+
+// Arranca el modo prueba desde el inicio del sistema: la historia clínica se llena
+// a mano (o con datos de ejemplo) y nada se guarda en el CRM.
+export function empezarModoPrueba() {
+  salirModoPrueba()
+  localStorage.setItem(FLAG, "1")
+}
+
+// Activa el modo prueba a mitad de una historia clínica (con el NIP de pruebas).
+export function activarModoPrueba() {
+  localStorage.setItem(FLAG, "1")
 }
 
 const hoy = () => {
@@ -69,14 +89,16 @@ const ODONTOGRAMA_FINAL = {
   },
 }
 
-// Carga el paciente ficticio en el navegador (reemplaza cualquier registro en curso).
-export function iniciarModoPrueba() {
-  const f = hoy()
-  const nombre = "PACIENTE DE PRUEBA LÓPEZ"
-  const tratamiento = "RS: 16, 26, 46 | END: 36 | CORONA: 36 | QX: 38 | LIMPIEZA DENTAL COMPLETA"
-  const diagnostico = "Caries profunda en 36, tercer molar 38 incluido, gingivitis generalizada leve"
+const NOMBRE = "PACIENTE DE PRUEBA LÓPEZ"
+const TRATAMIENTO = "RS: 16, 26, 46 | END: 36 | CORONA: 36 | QX: 38 | LIMPIEZA DENTAL COMPLETA"
+const DIAGNOSTICO = "Caries profunda en 36, tercer molar 38 incluido, gingivitis generalizada leve"
 
-  const historia = {
+// Respuestas de ejemplo de la historia clínica (para "Llenar con datos de ejemplo").
+export function datosEjemploHistoria() {
+  const f = hoy()
+  const nombre = NOMBRE
+  const diagnostico = DIAGNOSTICO
+  return {
     folio: "D23-PRUEBA",
     fecha: f.corta,
     fechaLlenado: f.corta,
@@ -102,7 +124,6 @@ export function iniciarModoPrueba() {
     sangradoDetalles: "Al cepillarse",
     direccion: "Calle de Prueba 123",
     colonia: "Centro",
-    ciudad: "León",
     codigoPostal: "37000",
     viviendaPropia: "si",
     diabetesHeredofamiliar: "si",
@@ -129,12 +150,25 @@ export function iniciarModoPrueba() {
     estudioRadiografiaDetalles: "Panorámica",
     diagnosticoPrimario: diagnostico,
     tipoPaciente: "bancario",
-    odontogramaData: ODONTOGRAMA_INICIAL,
-    odontogramaFinalData: ODONTOGRAMA_FINAL,
-    notasMedico: "Sensibilidad en 36. Se sugiere radiografía periapical.",
-    notasOdontogramaFinal: "Tercer molar 38 incluido, requiere cirugía.",
-    planTratamiento: DEMO_PLAN,
   }
+}
+
+export const DEMO_EXTRAS = {
+  odontogramaData: ODONTOGRAMA_INICIAL,
+  odontogramaFinalData: ODONTOGRAMA_FINAL,
+  notasMedico: "Sensibilidad en 36. Se sugiere radiografía periapical.",
+  notasOdontogramaFinal: "Tercer molar 38 incluido, requiere cirugía.",
+  planTratamiento: DEMO_PLAN,
+}
+
+// Carga el paciente ficticio en el navegador (reemplaza cualquier registro en curso).
+export function iniciarModoPrueba() {
+  const f = hoy()
+  const nombre = NOMBRE
+  const tratamiento = TRATAMIENTO
+  const diagnostico = DIAGNOSTICO
+
+  const historia = { ...datosEjemploHistoria(), ciudad: "León", ...DEMO_EXTRAS }
 
   const autorizacion = {
     nombreColaborador: nombre,
@@ -206,6 +240,7 @@ export function iniciarModoPrueba() {
     aceptaTerminos: true,
   }
 
+  localStorage.setItem(FLAG, "1")
   localStorage.setItem("historiaClinicaData", JSON.stringify(historia))
   localStorage.setItem("historiaClinicaId", DEMO_HISTORIA_ID)
   localStorage.setItem("historiaClinicaWorkflowToken", DEMO_HISTORIA_ID)
