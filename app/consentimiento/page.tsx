@@ -1,18 +1,19 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Heart, Shield, Users, Settings, AlertCircle, Printer } from "lucide-react"
+import { Heart, Shield, Users, Settings, AlertCircle, Printer, Download, Loader2 } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { patientDataStore } from "@/lib/patient-data-store"
-import { toAutorizacionPrintData } from "@/lib/print-documents"
-import { exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
+import { toAutorizacionPrintData, toContratoPrintData, type PrintDocument } from "@/lib/print-documents"
+import { toHistoriaPrintData } from "@/lib/historia-clinica-print"
+import { ensurePrintFonts, exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
 import VerificationAnimation from "@/components/verification-animation"
 import { saveConsentimiento } from "@/lib/supabase-helpers"
 import { supabase } from "@/lib/supabase"
@@ -46,6 +47,28 @@ export default function ConsentimientoPage() {
   const [showSuccess, setShowSuccess] = useState(false)
   const [showVerification, setShowVerification] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+
+  // Prellenar con lo capturado en los pasos anteriores (nombre, médico, tratamiento y fecha de hoy).
+  useEffect(() => {
+    ensurePrintFonts()
+    const hc = leerJSON("historiaClinicaData")
+    const autorizacion = leerJSON("autorizacionConsentimientoData")
+    const hoy = new Date()
+    const fecha = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`
+    const nombre = hc.nombre || autorizacion.nombrePaciente || ""
+    const procedimiento = [autorizacion.tratamiento, autorizacion.tratamiento2, autorizacion.tratamiento3]
+      .filter(Boolean)
+      .join(" ")
+    setFormData(prev => ({
+      ...prev,
+      nombrePaciente: prev.nombrePaciente || nombre,
+      nombrePacienteFirma: prev.nombrePacienteFirma || nombre,
+      doctorAsignado: prev.doctorAsignado || hc.odontologoTratante || autorizacion.medicoTratante || "",
+      procedimiento: prev.procedimiento || procedimiento || localStorage.getItem("odontogramaTratamiento") || "",
+      fechaAutorizacion: prev.fechaAutorizacion || fecha,
+    }))
+  }, [])
 
   // El consentimiento se imprime en el formato oficial "Autorización actualizada con consentimiento",
   // con lo capturado en la autorización y en esta pantalla.
@@ -92,14 +115,8 @@ export default function ConsentimientoPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    const requiredFields = [
-      "nombrePaciente",
-      "doctorAsignado", 
-      "procedimiento",
-      "firmaPaciente",
-      "nombrePacienteFirma",
-      "fechaAutorizacion"
-    ]
+    // La firma es en físico sobre el formato impreso; aquí solo se exige lo indispensable.
+    const requiredFields = ["nombrePaciente", "fechaAutorizacion"]
 
     const newErrors: {[key: string]: string} = {}
 
@@ -159,23 +176,48 @@ export default function ConsentimientoPage() {
     }
   }
 
-  const handleVerificationComplete = async () => {
-    // Descargar el consentimiento en el formato oficial
-    try {
-      await exportDocumentsPDF([consentimientoDocumento()], "Autorizacion_Consentimiento.pdf")
-    } catch (error) {
-      console.error("No se pudo generar el PDF del consentimiento:", error)
-    }
-    
-    // Mostrar mensaje de éxito
+  const handleVerificationComplete = () => {
     setShowVerification(false)
     setShowSuccess(true)
-    
-    // Limpiar datos y redirigir
-    setTimeout(() => {
-      patientDataStore.clearAll()
-      window.location.href = '/'
-    }, 3000)
+  }
+
+  // Todos los documentos del paciente, listos para imprimir y firmar en físico.
+  const documentosFinales = (): PrintDocument[] => {
+    const hc = leerJSON("historiaClinicaData")
+    const docs: PrintDocument[] = [
+      { id: "historia", historia: toHistoriaPrintData({}, hc) },
+      consentimientoDocumento(),
+    ]
+    if (localStorage.getItem("contratoBancarioData")) {
+      docs.push({ id: "contrato", contrato: toContratoPrintData(leerJSON("contratoBancarioData"), { historia: hc }) })
+    }
+    return docs
+  }
+
+  const imprimirTodo = async () => {
+    setIsPrinting(true)
+    try {
+      await printDocuments(documentosFinales())
+    } finally {
+      setIsPrinting(false)
+    }
+  }
+
+  const descargarTodo = async () => {
+    setIsExporting(true)
+    try {
+      const nombre = (formData.nombrePaciente || "Paciente").trim().replace(/\s+/g, "_")
+      await exportDocumentsPDF(documentosFinales(), `Expediente_${nombre}.pdf`)
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const finalizar = () => {
+    patientDataStore.clearAll()
+    localStorage.removeItem("autorizacionConsentimientoData")
+    localStorage.removeItem("contratoBancarioData")
+    window.location.href = "/"
   }
 
   // Mostrar animación de verificación
@@ -210,15 +252,26 @@ export default function ConsentimientoPage() {
             </motion.svg>
           </motion.div>
           <h2 className="text-2xl font-bold text-foreground mb-2">¡Proceso Completado!</h2>
-          <p className="text-muted-foreground mb-6">
-            Tu expediente médico completo ha sido generado y descargado exitosamente. El proceso de registro está completo.
+          <p className="text-muted-foreground mb-6 max-w-md mx-auto">
+            El expediente quedó guardado en el CRM. Imprime los documentos para que el paciente los firme en físico.
           </p>
-          <Button 
-            onClick={() => window.location.href = '/'}
-            className="neomorphic-hover bg-medical-teal hover:bg-medical-teal/90 text-white"
-          >
-            Finalizar Proceso
-          </Button>
+          <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
+            <Button onClick={imprimirTodo} disabled={isPrinting} size="lg" className="bg-medical-teal hover:bg-medical-teal/90 text-white">
+              {isPrinting ? <Loader2 className="w-5 h-5 mr-2 animate-spin" /> : <Printer className="w-5 h-5 mr-2" />}
+              Imprimir todo
+            </Button>
+            <Button onClick={descargarTodo} disabled={isExporting} size="lg" variant="outline" className="bg-white">
+              {isExporting ? <Loader2 className="w-5 h-5 mr-2 animate-spin" /> : <Download className="w-5 h-5 mr-2" />}
+              {isExporting ? "Generando PDF..." : "Descargar PDF"}
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Historia clínica, autorización con consentimiento
+              {typeof window !== "undefined" && localStorage.getItem("contratoBancarioData") ? " y contrato" : ""}.
+            </p>
+            <Button onClick={finalizar} variant="ghost" className="mt-2">
+              Finalizar y registrar otro paciente
+            </Button>
+          </div>
         </motion.div>
       </div>
     )

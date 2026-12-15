@@ -4,12 +4,15 @@ import { useState, useRef, useEffect } from "react"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Download, CheckCircle2, Printer } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { patientDataStore } from "@/lib/patient-data-store"
 import { updateHistoriaClinicaSection } from "@/lib/supabase-helpers"
 import { toContratoPrintData } from "@/lib/print-documents"
+import { FormFieldsProvider, useFormFields } from "@/components/form-fields-context"
+import { FormActionBar, MissingFieldsNotice, showMissingFields } from "@/components/form-action-bar"
 import { ensurePrintFonts, exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
 
 const DOCTORES = [
@@ -27,9 +30,41 @@ const DOCTORES = [
 
 const ASISTENTES = ["NAOMI", "HANNIA", "DANIEL"]
 
+/* ─── small inline field ─────────────────────────────────────── */
+function F({
+  name, width = "flex-1", placeholder = "", multiline = false
+}: { name: string; width?: string; placeholder?: string; multiline?: boolean }) {
+  const { value, errors, handleChange } = useFormFields()
+  const val = value(name)
+  const cls = `border-b border-black bg-transparent text-[11px] px-0.5 outline-none w-full ${errors[name] ? "border-red-500" : ""}`
+  return (
+    <div className={`flex flex-col ${width}`}>
+      {multiline
+        ? <textarea value={val} onChange={e => handleChange(name, e.target.value)} rows={2}
+            className={cls.replace("border-b", "border")} placeholder={placeholder} style={{ resize: "none" }} />
+        : <input type="text" value={val} onChange={e => handleChange(name, e.target.value)}
+            placeholder={placeholder} className={cls} style={{ lineHeight: "1.6" }} />
+      }
+      {errors[name] && <span className="text-[9px] text-red-500">{errors[name]}</span>}
+    </div>
+  )
+}
+
+/* ─── labelled field ─────────────────────────────────────────── */
+function LF({ label, name, width = "flex-1", placeholder = "" }: { label: string; name: string; width?: string; placeholder?: string }) {
+  return (
+    <div className={`doc-line flex items-end gap-1 ${width}`}>
+      <span className="text-[11px] font-bold uppercase whitespace-nowrap">{label}:</span>
+      <F name={name} placeholder={placeholder} />
+    </div>
+  )
+}
+
 export default function ContratoBancarioPage() {
+  const router = useRouter()
   const printRef = useRef<HTMLDivElement>(null)
-  const [showSuccess, setShowSuccess] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [missing, setMissing] = useState<string[]>([])
   const [isExporting, setIsExporting] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
 
@@ -112,46 +147,59 @@ export default function ContratoBancarioPage() {
     if (errors[name]) setErrors(prev => { const { [name]: _, ...r } = prev; return r })
   }
 
+  // Solo se exige lo indispensable: lo que quede en blanco se llena a mano en el contrato impreso.
   const validate = () => {
-    const required = [
-      "nombre", "telefono", "calle", "colonia", "ciudad",
-      "diagnosticoClinico", "planTratamiento",
-      "costoTotal", "pagoSemanal", "numSemanas",
-      "bancoNomina", "numeroCuenta", "numeroCuentaClabe",
-      "firmaPaciente", "dia", "mes", "anio",
-    ]
     const newErrors: { [k: string]: string } = {}
-    required.forEach(f => { if (!form[f as keyof typeof form]) newErrors[f] = "Requerido" })
-    if (!form.aceptaAvisos) newErrors.aceptaAvisos = "Requerido"
-    if (!form.aceptaTerminos) newErrors.aceptaTerminos = "Requerido"
+    const faltan: string[] = []
+    if (!form.nombre.trim()) {
+      newErrors.nombre = "Requerido"
+      faltan.push("Nombre del paciente")
+    }
+    if (!form.aceptaAvisos) {
+      newErrors.aceptaAvisos = "Requerido"
+      faltan.push("Aceptar los avisos legales")
+    }
+    if (!form.aceptaTerminos) {
+      newErrors.aceptaTerminos = "Requerido"
+      faltan.push("Aceptar las cláusulas del contrato")
+    }
     setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
+    setMissing(faltan)
+    if (faltan.length) showMissingFields()
+    return faltan.length === 0
+  }
+
+  // Guarda la sección en el CRM y una copia local para el paso final.
+  const saveSection = async () => {
+    localStorage.setItem("contratoBancarioData", JSON.stringify(form))
+    const historiaClinicaId = patientDataStore.getHistoriaClinicaId()
+    if (!historiaClinicaId) return false
+    return Boolean(await updateHistoriaClinicaSection(historiaClinicaId, "contratoBancario", form))
+  }
+
+  const handleContinue = async () => {
+    if (!validate()) return
+    setIsSaving(true)
+    try {
+      if (!(await saveSection())) {
+        toast.error("No se pudo guardar en el CRM. Revisa tu conexión e inténtalo de nuevo.")
+        return
+      }
+      router.push("/consentimiento")
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const handleExportPDF = async () => {
-    if (!validate()) {
-      alert("Por favor completa todos los campos requeridos antes de exportar.")
-      return
-    }
     setIsExporting(true)
     try {
-      const historiaClinicaId = patientDataStore.getHistoriaClinicaId()
-      if (!historiaClinicaId) {
-        alert("No se encontró la historia clínica asociada. Regresa al formulario clínico e inténtalo nuevamente.")
-        return
-      }
-
-      const savedSection = await updateHistoriaClinicaSection(historiaClinicaId, "contratoBancario", form)
-      if (!savedSection) {
-        alert("No se pudo guardar el contrato bancario completo en el CRM.")
-        return
-      }
-
+      await saveSection().catch(() => false)
       await exportDocumentsPDF(
         [{ id: "contrato", contrato: toContratoPrintData(form) }],
         "Contrato_Prestacion_Servicios_Odontologicos.pdf",
       )
-      setShowSuccess(true)
+      toast.success("PDF descargado")
     } finally {
       setIsExporting(false)
     }
@@ -169,77 +217,23 @@ export default function ContratoBancarioPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    handleExportPDF()
+    handleContinue()
   }
-
-  if (showSuccess) {
-    return (
-      <div className="min-h-screen bg-white flex items-center justify-center p-4">
-        <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="text-center max-w-md">
-          <div className="w-20 h-20 bg-green-500 rounded-full flex items-center justify-center mx-auto mb-6">
-            <CheckCircle2 className="w-10 h-10 text-white" />
-          </div>
-          <h2 className="text-2xl font-bold mb-2">¡Contrato Exportado!</h2>
-          <p className="text-gray-600 mb-6">El PDF del Contrato de Prestación de Servicios ha sido descargado.</p>
-          <div className="flex gap-3 justify-center">
-            <Button onClick={() => setShowSuccess(false)} variant="outline">Regresar al Formulario</Button>
-            <Link href="/consentimiento">
-              <Button className="bg-medical-teal hover:bg-medical-teal/90 text-white">Siguiente: Consentimiento</Button>
-            </Link>
-          </div>
-        </motion.div>
-      </div>
-    )
-  }
-
-  /* ─── small inline field ─────────────────────────────────────── */
-  const F = ({
-    name, width = "flex-1", placeholder = "", multiline = false
-  }: { name: string; width?: string; placeholder?: string; multiline?: boolean }) => {
-    const val = String(form[name as keyof typeof form] ?? "")
-    const cls = `border-b border-black bg-transparent text-[11px] px-0.5 outline-none w-full ${errors[name] ? "border-red-500" : ""}`
-    return (
-      <div className={`flex flex-col ${width}`}>
-        {multiline
-          ? <textarea value={val} onChange={e => handleChange(name, e.target.value)} rows={2}
-              className={cls.replace("border-b", "border")} placeholder={placeholder} style={{ resize: "none" }} />
-          : <input type="text" value={val} onChange={e => handleChange(name, e.target.value)}
-              placeholder={placeholder} className={cls} style={{ lineHeight: "1.6" }} />
-        }
-        {errors[name] && <span className="text-[9px] text-red-500">{errors[name]}</span>}
-      </div>
-    )
-  }
-
-  /* ─── labelled field ─────────────────────────────────────────── */
-  const LF = ({ label, name, width = "flex-1", placeholder = "" }: { label: string; name: string; width?: string; placeholder?: string }) => (
-    <div className={`flex items-end gap-1 ${width}`}>
-      <span className="text-[11px] font-bold uppercase whitespace-nowrap">{label}:</span>
-      <F name={name} placeholder={placeholder} />
-    </div>
-  )
 
   return (
+    <FormFieldsProvider value={{ form, errors, handleChange }}>
     <div className="min-h-screen bg-gray-100 p-4 light">
       {/* Top bar */}
       <div className="max-w-[820px] mx-auto mb-4 flex justify-between items-center">
         <Link href="/">
           <Image src="/dents23-logo-final.png" alt="Dent's 23" width={100} height={34} className="object-contain" />
         </Link>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={handlePrint} disabled={isPrinting} className="bg-white flex items-center gap-2">
-            <Printer className="w-4 h-4" />
-            {isPrinting ? "Preparando..." : "Imprimir"}
-          </Button>
-          <Button onClick={handleSubmit} disabled={isExporting} className="bg-medical-teal hover:bg-medical-teal/90 text-white flex items-center gap-2">
-            <Download className="w-4 h-4" />
-            {isExporting ? "Exportando..." : "Exportar PDF"}
-          </Button>
-        </div>
       </div>
 
+      <MissingFieldsNotice missing={missing} />
+
       <form onSubmit={handleSubmit}>
-        <div ref={printRef} className="bg-white max-w-[820px] mx-auto shadow-lg" style={{ fontFamily: "Arial, sans-serif", padding: "24px 28px" }}>
+        <div ref={printRef} className="doc-form bg-white max-w-[820px] mx-auto shadow-lg" style={{ fontFamily: "Arial, sans-serif", padding: "24px 28px" }}>
 
           {/* ══════════════════════════════════════════════════════════
               HEADER
@@ -519,21 +513,19 @@ export default function ContratoBancarioPage() {
           </div>
         </div>
 
-        {/* Bottom buttons */}
-        <div className="max-w-[820px] mx-auto mt-6 flex justify-center gap-4">
-          <Link href="/autorizacion-consentimiento">
-            <Button variant="outline">← Regresar</Button>
-          </Link>
-          <Button
-            type="submit"
-            disabled={isExporting}
-            className="bg-medical-teal hover:bg-medical-teal/90 text-white flex items-center gap-2 px-8"
-          >
-            <Download className="w-4 h-4" />
-            {isExporting ? "Exportando PDF..." : "Guardar y Exportar PDF"}
-          </Button>
-        </div>
       </form>
+
+      <FormActionBar
+        backHref="/autorizacion-consentimiento"
+        onPrint={handlePrint}
+        printing={isPrinting}
+        onExport={handleExportPDF}
+        exporting={isExporting}
+        onContinue={handleContinue}
+        continuing={isSaving}
+        continueLabel="Guardar y seguir: Consentimiento"
+      />
     </div>
+    </FormFieldsProvider>
   )
 }

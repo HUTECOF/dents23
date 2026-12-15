@@ -721,3 +721,33 @@
     page-break-after: auto;
   }
 }
+
+/* Formatos editables en pantalla (autorización, contrato): en celular cada campo ocupa su renglón */
+@media (max-width: 639px) {
+  .doc-form {
+    padding: 14px 12px !important;
+  }
+
+  /* Renglones con varios campos: se parten en varios renglones */
+  .doc-form div[style*="display:flex"],
+  .doc-form div[style*="display: flex"],
+  .doc-form div.flex {
+    flex-wrap: wrap;
+  }
+
+  /* Pares etiqueta + campo (nombre / firma): cada uno a todo lo ancho */
+  .doc-form div[style*="display:flex"] > span[style*="flex:1"],
+  .doc-form div[style*="display: flex"] > span[style*="flex: 1"] {
+    flex-basis: 100% !important;
+  }
+
+  .doc-form label {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .doc-form .doc-line {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+}

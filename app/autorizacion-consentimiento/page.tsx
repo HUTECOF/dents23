@@ -7,12 +7,15 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { AlertCircle, Download, CheckCircle2, Printer } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { patientDataStore } from "@/lib/patient-data-store"
 import { updateHistoriaClinicaSection } from "@/lib/supabase-helpers"
 import { toAutorizacionPrintData } from "@/lib/print-documents"
+import { FormFieldsProvider, useFormFields } from "@/components/form-fields-context"
+import { FormActionBar, MissingFieldsNotice, showMissingFields } from "@/components/form-action-bar"
 import { ensurePrintFonts, exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
 
 const DOCTORES = [
@@ -34,9 +37,32 @@ const ASISTENTES = [
   "DANIEL",
 ]
 
+// Línea con etiqueta + subrayado editable
+function Line({ label, name, w = "flex-1", placeholder = "" }: { label?: string; name: string; w?: string; placeholder?: string }) {
+  const { value, errors, handleChange } = useFormFields()
+  return (
+    <span className={`doc-line inline-flex items-end gap-0.5 ${w}`}>
+      {label && <span className="text-[11px] font-bold uppercase whitespace-nowrap shrink-0">{label}</span>}
+      <span className="flex-1 flex flex-col min-w-0">
+        <input
+          type="text"
+          value={value(name)}
+          onChange={e => handleChange(name, e.target.value)}
+          placeholder={placeholder}
+          className={`border-b border-black bg-transparent text-[11px] px-0.5 outline-none w-full ${errors[name] ? "border-red-500" : ""}`}
+          style={{ lineHeight: "1.5" }}
+        />
+        {errors[name] && <span className="text-[8px] text-red-500 leading-none">{errors[name]}</span>}
+      </span>
+    </span>
+  )
+}
+
 export default function AutorizacionConsentimientoPage() {
+  const router = useRouter()
   const printRef = useRef<HTMLDivElement>(null)
-  const [showSuccess, setShowSuccess] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [missing, setMissing] = useState<string[]>([])
   const [isExporting, setIsExporting] = useState(false)
   const [isPrinting, setIsPrinting] = useState(false)
 
@@ -79,6 +105,10 @@ export default function AutorizacionConsentimientoPage() {
 
   const [errors, setErrors] = useState<{ [k: string]: string }>({})
 
+  const tipoPaciente = typeof window !== "undefined" ? localStorage.getItem("tipoPaciente") : null
+  const nextRoute = tipoPaciente === "bancario" ? "/contrato-bancario" : "/consentimiento"
+  const nextLabel = tipoPaciente === "bancario" ? "Guardar y seguir: Contrato" : "Guardar y seguir: Consentimiento"
+
   useEffect(() => {
     ensurePrintFonts()
     const tx = localStorage.getItem("odontogramaTratamiento") || ""
@@ -111,50 +141,63 @@ export default function AutorizacionConsentimientoPage() {
     if (errors[name]) setErrors(prev => { const { [name]: _, ...r } = prev; return r })
   }
 
+  // Solo se exige lo indispensable: lo que quede en blanco se llena a mano en el formato impreso.
   const validate = () => {
-    const required = [
-      "nombreColaborador", "fecha", "nombrePaciente", "empresa",
-      "costoTotal", "pagoSemanal", "noSemanas", "montoCredito",
-      "nombreFirma", "medicoTratante",
-      "diaAutorizacion", "mesAutorizacion", "anioAutorizacion",
-      "nombrePacienteConsentimiento",
-    ]
     const newErrors: { [k: string]: string } = {}
-    required.forEach(f => {
-      if (!form[f as keyof typeof form]) newErrors[f] = "Campo requerido"
-    })
-    if (!form.aceptaNoCancelacion) newErrors.aceptaNoCancelacion = "Requerido"
-    if (!form.aceptaConsentimiento) newErrors.aceptaConsentimiento = "Requerido"
-    if (!form.aceptaAutorizacion) newErrors.aceptaAutorizacion = "Requerido"
+    const faltan: string[] = []
+    if (!form.nombrePaciente.trim()) {
+      newErrors.nombrePaciente = "Campo requerido"
+      faltan.push("Nombre del paciente")
+    }
+    if (!form.aceptaAutorizacion) {
+      newErrors.aceptaAutorizacion = "Requerido"
+      faltan.push("Aceptar los términos de la autorización de descuentos")
+    }
+    if (!form.aceptaConsentimiento) {
+      newErrors.aceptaConsentimiento = "Requerido"
+      faltan.push("Aceptar el consentimiento informado")
+    }
+    if (!form.aceptaNoCancelacion) {
+      newErrors.aceptaNoCancelacion = "Requerido"
+      faltan.push("Aceptar que no hay cancelación ni reembolso")
+    }
     setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
+    setMissing(faltan)
+    if (faltan.length) showMissingFields()
+    return faltan.length === 0
+  }
+
+  // Guarda la sección en el CRM y una copia local para los pasos siguientes.
+  const saveSection = async () => {
+    localStorage.setItem("autorizacionConsentimientoData", JSON.stringify(form))
+    const historiaClinicaId = patientDataStore.getHistoriaClinicaId()
+    if (!historiaClinicaId) return false
+    return Boolean(await updateHistoriaClinicaSection(historiaClinicaId, "autorizacionConsentimiento", form))
+  }
+
+  const handleContinue = async () => {
+    if (!validate()) return
+    setIsSaving(true)
+    try {
+      if (!(await saveSection())) {
+        toast.error("No se pudo guardar en el CRM. Revisa tu conexión e inténtalo de nuevo.")
+        return
+      }
+      router.push(nextRoute)
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const handleExportPDF = async () => {
-    if (!validate()) {
-      alert("Por favor completa todos los campos requeridos antes de exportar.")
-      return
-    }
     setIsExporting(true)
     try {
-      const historiaClinicaId = patientDataStore.getHistoriaClinicaId()
-      if (!historiaClinicaId) {
-        alert("No se encontró la historia clínica asociada. Regresa al formulario clínico e inténtalo nuevamente.")
-        return
-      }
-
-      const savedSection = await updateHistoriaClinicaSection(historiaClinicaId, "autorizacionConsentimiento", form)
-      if (!savedSection) {
-        alert("No se pudo guardar la autorización y consentimiento en el CRM.")
-        return
-      }
-      localStorage.setItem("autorizacionConsentimientoData", JSON.stringify(form))
-
+      await saveSection().catch(() => false)
       await exportDocumentsPDF(
         [{ id: "autorizacion", autorizacion: toAutorizacionPrintData(form) }],
         "Autorizacion_Consentimiento.pdf",
       )
-      setShowSuccess(true)
+      toast.success("PDF descargado")
     } finally {
       setIsExporting(false)
     }
@@ -172,121 +215,26 @@ export default function AutorizacionConsentimientoPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!validate()) return
-    handleExportPDF()
+    handleContinue()
   }
-
-  const tipoPaciente = typeof window !== "undefined" ? localStorage.getItem("tipoPaciente") : null
-  const nextRoute = tipoPaciente === "bancario" ? "/contrato-bancario" : "/consentimiento"
-  const nextLabel = tipoPaciente === "bancario" ? "Siguiente: Contrato Bancario" : "Siguiente: Consentimiento"
-
-  if (showSuccess) {
-    return (
-      <div className="min-h-screen bg-white flex items-center justify-center p-4">
-        <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="text-center max-w-md">
-          <div className="w-20 h-20 bg-green-500 rounded-full flex items-center justify-center mx-auto mb-6">
-            <CheckCircle2 className="w-10 h-10 text-white" />
-          </div>
-          <h2 className="text-2xl font-bold mb-2">¡Documento Exportado!</h2>
-          <p className="text-gray-600 mb-6">El PDF de Autorización con Consentimiento ha sido descargado exitosamente.</p>
-          <div className="flex gap-3 justify-center">
-            <Button onClick={() => setShowSuccess(false)} variant="outline">Regresar al Formulario</Button>
-            <Link href={nextRoute}>
-              <Button className="bg-medical-teal hover:bg-medical-teal/90 text-white">{nextLabel}</Button>
-            </Link>
-          </div>
-        </motion.div>
-      </div>
-    )
-  }
-
-  const Field = ({ label, name, type = "text", className = "", placeholder = "" }: { label?: string; name: string; type?: string; className?: string; placeholder?: string }) => (
-    <div className={`flex items-end gap-1 ${className}`}>
-      {label && <span className="text-[11px] font-bold uppercase whitespace-nowrap leading-tight">{label}:</span>}
-      <div className="flex-1 flex flex-col">
-        <input
-          type={type}
-          value={String(form[name as keyof typeof form] ?? "")}
-          onChange={e => handleChange(name, e.target.value)}
-          placeholder={placeholder}
-          className={`border-b border-black bg-transparent text-[11px] px-0.5 py-0 outline-none min-w-0 w-full ${errors[name] ? "border-red-500" : ""}`}
-          style={{ lineHeight: "1.4" }}
-        />
-        {errors[name] && <span className="text-[9px] text-red-500">{errors[name]}</span>}
-      </div>
-    </div>
-  )
-
-  const FieldFixed = ({ label, name, width = "flex-1", placeholder = "" }: { label?: string; name: string; width?: string; placeholder?: string }) => (
-    <div className={`flex items-end gap-1 ${width}`}>
-      {label && <span className="text-[11px] font-bold uppercase whitespace-nowrap leading-tight">{label}:</span>}
-      <div className="flex flex-col flex-1">
-        <input
-          type="text"
-          value={String(form[name as keyof typeof form] ?? "")}
-          onChange={e => handleChange(name, e.target.value)}
-          placeholder={placeholder}
-          className={`border-b border-black bg-transparent text-[11px] px-0.5 py-0 outline-none w-full ${errors[name] ? "border-red-500" : ""}`}
-          style={{ lineHeight: "1.4" }}
-        />
-        {errors[name] && <span className="text-[9px] text-red-500">{errors[name]}</span>}
-      </div>
-    </div>
-  )
-
-  // Helper inline — línea con label + underline editable
-  const Line = ({ label, name, w = "flex-1", placeholder = "" }: { label?: string; name: string; w?: string; placeholder?: string }) => (
-    <span className={`inline-flex items-end gap-0.5 ${w}`}>
-      {label && <span className="text-[11px] font-bold uppercase whitespace-nowrap shrink-0">{label}</span>}
-      <span className="flex-1 flex flex-col min-w-0">
-        <input
-          type="text"
-          value={String(form[name as keyof typeof form] ?? "")}
-          onChange={e => handleChange(name, e.target.value)}
-          placeholder={placeholder}
-          className={`border-b border-black bg-transparent text-[11px] px-0.5 outline-none w-full ${errors[name] ? "border-red-500" : ""}`}
-          style={{ lineHeight: "1.5" }}
-        />
-        {errors[name] && <span className="text-[8px] text-red-500 leading-none">{errors[name]}</span>}
-      </span>
-    </span>
-  )
 
   return (
+    <FormFieldsProvider value={{ form, errors, handleChange }}>
     <div className="min-h-screen bg-gray-200 p-4 light">
-      {/* Header buttons — outside printable area */}
       <div className="max-w-[816px] mx-auto mb-3 flex justify-between items-center">
         <Link href="/">
           <Image src="/dents23-logo-final.png" alt="Dent's 23" width={90} height={30} className="object-contain" />
         </Link>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handlePrint}
-            disabled={isPrinting}
-            className="bg-white flex items-center gap-2"
-          >
-            <Printer className="w-4 h-4" />
-            {isPrinting ? "Preparando..." : "Imprimir"}
-          </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={isExporting}
-            className="bg-medical-teal hover:bg-medical-teal/90 text-white flex items-center gap-2"
-          >
-            <Download className="w-4 h-4" />
-            {isExporting ? "Exportando..." : "Exportar PDF"}
-          </Button>
-        </div>
       </div>
+
+      <MissingFieldsNotice missing={missing} />
 
       <form onSubmit={handleSubmit}>
         {/* ── PRINTABLE DOCUMENT ── */}
         <div
           ref={printRef}
-          className="bg-white mx-auto shadow-xl"
-          style={{ width: 816, fontFamily: "Arial, sans-serif", fontSize: 11, padding: "28px 32px", color: "#000" }}
+          className="doc-form bg-white mx-auto shadow-xl"
+          style={{ width: "100%", maxWidth: 816, fontFamily: "Arial, sans-serif", fontSize: 11, padding: "28px 32px", color: "#000" }}
         >
 
           {/* ══════════════════════════════════════════════
@@ -608,21 +556,19 @@ export default function AutorizacionConsentimientoPage() {
 
         </div>
 
-        {/* Botones inferiores */}
-        <div className="max-w-[816px] mx-auto mt-5 flex justify-center gap-4">
-          <Link href="/">
-            <Button variant="outline">← Regresar</Button>
-          </Link>
-          <Button
-            type="submit"
-            disabled={isExporting}
-            className="bg-medical-teal hover:bg-medical-teal/90 text-white flex items-center gap-2 px-8"
-          >
-            <Download className="w-4 h-4" />
-            {isExporting ? "Exportando PDF..." : "Guardar y Exportar PDF"}
-          </Button>
-        </div>
       </form>
+
+      <FormActionBar
+        backHref="/"
+        onPrint={handlePrint}
+        printing={isPrinting}
+        onExport={handleExportPDF}
+        exporting={isExporting}
+        onContinue={handleContinue}
+        continuing={isSaving}
+        continueLabel={nextLabel}
+      />
     </div>
+    </FormFieldsProvider>
   )
 }

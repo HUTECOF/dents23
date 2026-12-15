@@ -10,6 +10,7 @@ import { patientDataStore } from "@/lib/patient-data-store"
 import { saveContrato } from "@/lib/supabase-helpers"
 import { supabase } from "@/lib/supabase"
 import { motion } from "framer-motion"
+import { FormFieldsProvider, useFormFields } from "@/components/form-fields-context"
 
 const DOCTORES = [
   "DR. ERICK MANCILLA",
@@ -25,6 +26,27 @@ const DOCTORES = [
 ]
 
 const ASISTENTES = ["NAOMI", "HANNIA", "DANIEL"]
+
+// Inline field helper
+function Line({ label, name, w = "flex-1", placeholder = "" }: { label?: string; name: string; w?: string; placeholder?: string }) {
+  const { value, errors, handleChange } = useFormFields()
+  return (
+    <span className={`inline-flex items-end gap-0.5 ${w}`}>
+      {label && <span style={{ fontSize: 11, fontWeight: "bold", textTransform: "uppercase", whiteSpace: "nowrap" }}>{label}</span>}
+      <span className="flex-1 flex flex-col min-w-0">
+        <input
+          type="text"
+          value={value(name)}
+          onChange={e => handleChange(name, e.target.value)}
+          placeholder={placeholder}
+          className={`border-b border-black bg-transparent px-0.5 outline-none w-full ${errors[name] ? "border-red-500" : ""}`}
+          style={{ fontSize: 11, lineHeight: "1.5" }}
+        />
+        {errors[name] && <span style={{ fontSize: 8, color: "red" }}>{errors[name]}</span>}
+      </span>
+    </span>
+  )
+}
 
 export default function ContratoPage() {
   const printRef = useRef<HTMLDivElement>(null)
@@ -195,25 +217,8 @@ export default function ContratoPage() {
     )
   }
 
-  // Inline field helper
-  const Line = ({ label, name, w = "flex-1", placeholder = "" }: { label?: string; name: string; w?: string; placeholder?: string }) => (
-    <span className={`inline-flex items-end gap-0.5 ${w}`}>
-      {label && <span style={{ fontSize: 11, fontWeight: "bold", textTransform: "uppercase", whiteSpace: "nowrap" }}>{label}</span>}
-      <span className="flex-1 flex flex-col min-w-0">
-        <input
-          type="text"
-          value={String(form[name as keyof typeof form] ?? "")}
-          onChange={e => handleChange(name, e.target.value)}
-          placeholder={placeholder}
-          className={`border-b border-black bg-transparent px-0.5 outline-none w-full ${errors[name] ? "border-red-500" : ""}`}
-          style={{ fontSize: 11, lineHeight: "1.5" }}
-        />
-        {errors[name] && <span style={{ fontSize: 8, color: "red" }}>{errors[name]}</span>}
-      </span>
-    </span>
-  )
-
   return (
+    <FormFieldsProvider value={{ form, errors, handleChange }}>
     <div className="min-h-screen bg-gray-200 p-4 light">
       {/* Header */}
       <div className="max-w-[816px] mx-auto mb-3 flex justify-between items-center">
@@ -492,5 +497,6 @@ export default function ContratoPage() {
         </div>
       </form>
     </div>
+    </FormFieldsProvider>
   )
 }
