@@ -11,8 +11,9 @@ import { Heart, Shield, Users, Settings, AlertCircle, Printer, Download, Loader2
 import Link from "next/link"
 import Image from "next/image"
 import { patientDataStore } from "@/lib/patient-data-store"
-import { toAutorizacionPrintData, toContratoPrintData, type PrintDocument } from "@/lib/print-documents"
-import { toHistoriaPrintData } from "@/lib/historia-clinica-print"
+import { buildRegistroPrintDocuments } from "@/lib/print-documents"
+import { isModoPrueba, salirModoPrueba } from "@/lib/modo-prueba"
+import { RegistroBanner } from "@/components/registro-banner"
 import { ensurePrintFonts, exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
 import VerificationAnimation from "@/components/verification-animation"
 import { saveConsentimiento } from "@/lib/supabase-helpers"
@@ -72,8 +73,7 @@ export default function ConsentimientoPage() {
 
   // El consentimiento se imprime en el formato oficial "Autorización actualizada con consentimiento",
   // con lo capturado en la autorización y en esta pantalla.
-  const consentimientoDocumento = () => {
-    const autorizacion = leerJSON("autorizacionConsentimientoData")
+  const consentimientoCampos = () => {
     const nombre = formData.nombrePacienteFirma || formData.nombrePaciente
     const [anio, mes, dia] = formData.fechaAutorizacion.split("-")
     const capturado: Record<string, string> = {}
@@ -84,14 +84,10 @@ export default function ConsentimientoPage() {
       capturado.mesAutorizacion = MESES[Number(mes) - 1] || mes
       capturado.anioAutorizacion = anio
     }
-    return {
-      id: "autorizacion" as const,
-      autorizacion: toAutorizacionPrintData(
-        { ...autorizacion, ...capturado },
-        { historia: leerJSON("historiaClinicaData") },
-      ),
-    }
+    return capturado
   }
+
+  const consentimientoDocumento = () => buildRegistroPrintDocuments(consentimientoCampos())[1]
 
   const handlePrint = async () => {
     setIsPrinting(true)
@@ -144,7 +140,9 @@ export default function ConsentimientoPage() {
       // Guardar en Supabase
       const historiaClinicaId = patientDataStore.getHistoriaClinicaId()
       if (!historiaClinicaId) {
-        throw new Error("No se encontró la historia clínica asociada")
+        throw new Error(
+          "No hay una historia clínica en curso en este navegador. Llena primero la historia clínica en este equipo, o usa el Modo prueba para probar la impresión.",
+        )
       }
 
       const savedConsentimiento = await saveConsentimiento(formData, historiaClinicaId)
@@ -156,7 +154,7 @@ export default function ConsentimientoPage() {
       console.log("🎉 Expediente completo guardado en Supabase!")
 
       // Actualizar progreso: Consentimiento completado (100%)
-      try {
+      if (!isModoPrueba(historiaClinicaId)) try {
         await supabase.rpc('actualizar_progreso_prospecto', {
           historia_id: historiaClinicaId,
           paso_actual: 'consentimiento',
@@ -182,17 +180,7 @@ export default function ConsentimientoPage() {
   }
 
   // Todos los documentos del paciente, listos para imprimir y firmar en físico.
-  const documentosFinales = (): PrintDocument[] => {
-    const hc = leerJSON("historiaClinicaData")
-    const docs: PrintDocument[] = [
-      { id: "historia", historia: toHistoriaPrintData({}, hc) },
-      consentimientoDocumento(),
-    ]
-    if (localStorage.getItem("contratoBancarioData")) {
-      docs.push({ id: "contrato", contrato: toContratoPrintData(leerJSON("contratoBancarioData"), { historia: hc }) })
-    }
-    return docs
-  }
+  const documentosFinales = () => buildRegistroPrintDocuments(consentimientoCampos())
 
   const imprimirTodo = async () => {
     setIsPrinting(true)
@@ -214,10 +202,10 @@ export default function ConsentimientoPage() {
   }
 
   const finalizar = () => {
+    const prueba = isModoPrueba()
     patientDataStore.clearAll()
-    localStorage.removeItem("autorizacionConsentimientoData")
-    localStorage.removeItem("contratoBancarioData")
-    window.location.href = "/"
+    salirModoPrueba()
+    window.location.href = prueba ? "/modo-prueba" : "/"
   }
 
   // Mostrar animación de verificación
@@ -337,6 +325,8 @@ export default function ConsentimientoPage() {
           </h1>
           <p className="text-muted-foreground text-sm sm:text-base md:text-lg px-4">Tratamientos Odontológicos</p>
         </motion.div>
+
+        <RegistroBanner />
 
         <motion.div 
           initial={{ opacity: 0, y: 20 }} 

@@ -16,6 +16,7 @@ import { updateHistoriaClinicaSection } from "@/lib/supabase-helpers"
 import { toAutorizacionPrintData } from "@/lib/print-documents"
 import { FormFieldsProvider, useFormFields } from "@/components/form-fields-context"
 import { FormActionBar, MissingFieldsNotice, showMissingFields } from "@/components/form-action-bar"
+import { RegistroBanner } from "@/components/registro-banner"
 import { ensurePrintFonts, exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
 
 const DOCTORES = [
@@ -104,6 +105,7 @@ export default function AutorizacionConsentimientoPage() {
   })
 
   const [errors, setErrors] = useState<{ [k: string]: string }>({})
+  const [borradorListo, setBorradorListo] = useState(false)
 
   const tipoPaciente = typeof window !== "undefined" ? localStorage.getItem("tipoPaciente") : null
   const nextRoute = tipoPaciente === "bancario" ? "/contrato-bancario" : "/consentimiento"
@@ -111,6 +113,10 @@ export default function AutorizacionConsentimientoPage() {
 
   useEffect(() => {
     ensurePrintFonts()
+    let borrador: Partial<typeof form> = {}
+    try {
+      borrador = JSON.parse(localStorage.getItem("autorizacionConsentimientoData") || "{}") || {}
+    } catch {}
     const tx = localStorage.getItem("odontogramaTratamiento") || ""
     const diag = localStorage.getItem("odontogramaDiagnostico") || ""
     const hc = localStorage.getItem("historiaClinicaData")
@@ -133,8 +139,15 @@ export default function AutorizacionConsentimientoPage() {
       empresa: empresa || prev.empresa,
       cel: cel || prev.cel,
       edad: edad || prev.edad,
+      // Lo que ya se había escrito (sobrevive a recargar la página)
+      ...borrador,
     }))
+    setBorradorListo(true)
   }, [])
+
+  useEffect(() => {
+    if (borradorListo) localStorage.setItem("autorizacionConsentimientoData", JSON.stringify(form))
+  }, [form, borradorListo])
 
   const handleChange = (name: string, value: string | boolean) => {
     setForm(prev => ({ ...prev, [name]: value }))
@@ -227,6 +240,7 @@ export default function AutorizacionConsentimientoPage() {
         </Link>
       </div>
 
+      <RegistroBanner />
       <MissingFieldsNotice missing={missing} />
 
       <form onSubmit={handleSubmit}>

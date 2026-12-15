@@ -216,3 +216,28 @@ export function buildPatientPrintDocuments(input: {
     } as Record<PrintDocumentId, boolean>,
   }
 }
+
+const leerLocal = (key: string): AnyRecord => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "{}") || {}
+  } catch {
+    return {}
+  }
+}
+
+// Documentos del registro en curso en este navegador (historia clínica, autorización
+// con consentimiento y, si se llenó, el contrato). `autorizacion` sobrescribe campos capturados.
+export function buildRegistroPrintDocuments(autorizacion: AnyRecord = {}): PrintDocument[] {
+  const historia = leerLocal("historiaClinicaData")
+  const docs: PrintDocument[] = [
+    { id: "historia", historia: toHistoriaPrintData({}, historia) },
+    {
+      id: "autorizacion",
+      autorizacion: toAutorizacionPrintData({ ...leerLocal("autorizacionConsentimientoData"), ...autorizacion }, { historia }),
+    },
+  ]
+  if (localStorage.getItem("contratoBancarioData")) {
+    docs.push({ id: "contrato", contrato: toContratoPrintData(leerLocal("contratoBancarioData"), { historia }) })
+  }
+  return docs
+}

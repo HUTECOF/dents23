@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { isModoPrueba } from './modo-prueba'
 
 export interface HistoriaClinicaExtras {
   odontogramaData?: unknown
@@ -230,6 +231,8 @@ export async function saveHistoriaClinica(data: any, extras: HistoriaClinicaExtr
 }
 
 export async function updateHistoriaClinicaSection(historiaClinicaId: string, section: string, data: unknown) {
+  // Modo prueba: no se escribe nada en el CRM
+  if (isModoPrueba(historiaClinicaId)) return { [section]: data }
   try {
     const workflowToken = getWorkflowToken()
     if (!workflowToken) return null
@@ -255,6 +258,7 @@ export async function updateHistoriaClinicaSection(historiaClinicaId: string, se
 
 // Función para guardar contrato
 export async function saveContrato(data: any, historiaClinicaId: string) {
+  if (isModoPrueba(historiaClinicaId)) return { id: historiaClinicaId }
   try {
     const contratoData = {
       historia_clinica_id: historiaClinicaId,
@@ -307,6 +311,7 @@ export async function saveContrato(data: any, historiaClinicaId: string) {
 
 // Función para guardar consentimiento
 export async function saveConsentimiento(data: any, historiaClinicaId: string) {
+  if (isModoPrueba(historiaClinicaId)) return { id: historiaClinicaId }
   try {
     const consentimientoData = {
       historia_clinica_id: historiaClinicaId,

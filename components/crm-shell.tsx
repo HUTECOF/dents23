@@ -13,8 +13,7 @@ import {
   Menu,
   ReceiptText,
   UsersRound,
-  X,
-} from "lucide-react"
+  X, FlaskConical } from "lucide-react"
 import { logout } from "@/lib/auth-helpers"
 
 const navItems = [
@@ -22,6 +21,7 @@ const navItems = [
   { href: "/crm/pacientes", label: "Pacientes", icon: UsersRound },
   { href: "/crm/citas", label: "Agenda", icon: CalendarDays },
   { href: "/crm/pagos", label: "Finanzas", icon: ReceiptText },
+  { href: "/modo-prueba", label: "Modo prueba", icon: FlaskConical },
 ]
 
 const titles: Record<string, { title: string; eyebrow: string }> = {

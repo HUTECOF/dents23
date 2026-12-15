@@ -54,6 +54,7 @@ export default function HistoriaClinicaNueva() {
     notas: "",
   })
   const [showVideoIntro, setShowVideoIntro] = useState(true)
+  const [guardandoHistoria, setGuardandoHistoria] = useState(false)
   const [currentSection, setCurrentSection] = useState(0)
   const [nipValue, setNipValue] = useState("")
   const [nipVerified, setNipVerified] = useState(false)
@@ -418,6 +419,89 @@ export default function HistoriaClinicaNueva() {
     { title: "Estudios Auxiliares", icon: Heart },
     { title: "Tipo de Paciente", icon: User },
   ]
+
+  // Guarda la historia clínica en el CRM y lleva al siguiente paso según el tipo de paciente.
+  // Lo usan tanto "Continuar al Siguiente Paso" como "Finalizar".
+  const guardarHistoriaYContinuar = async () => {
+    if (guardandoHistoria) return
+    if (!nipVerified) {
+      alert('⚠️ Por favor valida el NIP para continuar.')
+      return
+    }
+
+    if (!formData.tipoPaciente) {
+      alert('⚠️ Por favor seleccione un tipo de paciente antes de continuar.')
+      return
+    }
+
+    setGuardandoHistoria(true)
+    try {
+      console.log('💾 Guardando Historia Clínica en Supabase...')
+      
+      // Guardar en Supabase
+      const savedHistoria = await saveHistoriaClinica(formData, {
+        odontogramaData,
+        odontogramaFinalData,
+        notasMedico,
+        notasOdontogramaFinal,
+        planTratamiento,
+      }, nipValue)
+      
+      if (savedHistoria) {
+        console.log('✅ Historia Clínica guardada en Supabase:', savedHistoria.id)
+
+        const historiaPersistida = savedHistoria.datos_completos?.historiaClinica || formData
+        const expedienteCompleto = {
+          ...historiaPersistida,
+          odontogramaData,
+          odontogramaFinalData,
+          notasMedico,
+          notasOdontogramaFinal,
+          planTratamiento,
+        }
+        
+        // Guardar en patientDataStore para el contrato y consentimiento
+        patientDataStore.setHistoriaClinica(expedienteCompleto, savedHistoria.id)
+        
+        // También guardar en localStorage como respaldo
+        localStorage.setItem('historiaClinicaData', JSON.stringify(expedienteCompleto))
+        localStorage.setItem('historiaClinicaId', savedHistoria.id)
+        // Nuevo paciente: descartar borradores de formatos del registro anterior
+        localStorage.removeItem('autorizacionConsentimientoData')
+        localStorage.removeItem('contratoBancarioData')
+        localStorage.setItem('historiaClinicaWorkflowToken', savedHistoria.workflow_token)
+        localStorage.setItem('tipoPaciente', formData.tipoPaciente)
+        localStorage.setItem('planTratamiento', JSON.stringify(planTratamiento))
+        localStorage.setItem('notasMedico', notasMedico)
+        localStorage.setItem('odontogramaFinalData', JSON.stringify(odontogramaFinalData))
+        localStorage.setItem('notasOdontogramaFinal', notasOdontogramaFinal)
+        localStorage.removeItem('historiaClinicaDraft')
+        
+        // Redirigir según el tipo de paciente
+        switch (formData.tipoPaciente) {
+          case 'bancario':
+            window.location.href = '/autorizacion-consentimiento'
+            break
+          case 'particular':
+            window.location.href = '/pagos-particular'
+            break
+          case 'charly':
+          case 'nomina':
+            window.location.href = '/autorizacion-consentimiento'
+            break
+          default:
+            window.location.href = '/autorizacion-consentimiento'
+        }
+      } else {
+        setGuardandoHistoria(false)
+        alert('❌ Error al guardar la historia clínica. Por favor intenta de nuevo.')
+      }
+    } catch (error) {
+      console.error('Error:', error)
+      setGuardandoHistoria(false)
+      alert('❌ Error al guardar la historia clínica. Por favor intenta de nuevo.')
+    }
+  }
 
   const nextSection = () => {
     console.log('Next button clicked, current section:', currentSection)
@@ -4177,84 +4261,12 @@ export default function HistoriaClinicaNueva() {
                     <div className="pt-6">
                       <Button
                         type="button"
-                        disabled={!nipVerified || !formData.tipoPaciente}
-                        onClick={async () => {
-                          if (!nipVerified) {
-                            alert('⚠️ Por favor valida el NIP para continuar.')
-                            return
-                          }
-
-                          if (!formData.tipoPaciente) {
-                            alert('⚠️ Por favor seleccione un tipo de paciente antes de continuar.')
-                            return
-                          }
-
-                          try {
-                            console.log('💾 Guardando Historia Clínica en Supabase...')
-                            
-                            // Guardar en Supabase
-                            const savedHistoria = await saveHistoriaClinica(formData, {
-                              odontogramaData,
-                              odontogramaFinalData,
-                              notasMedico,
-                              notasOdontogramaFinal,
-                              planTratamiento,
-                            }, nipValue)
-                            
-                            if (savedHistoria) {
-                              console.log('✅ Historia Clínica guardada en Supabase:', savedHistoria.id)
-
-                              const historiaPersistida = savedHistoria.datos_completos?.historiaClinica || formData
-                              const expedienteCompleto = {
-                                ...historiaPersistida,
-                                odontogramaData,
-                                odontogramaFinalData,
-                                notasMedico,
-                                notasOdontogramaFinal,
-                                planTratamiento,
-                              }
-                              
-                              // Guardar en patientDataStore para el contrato y consentimiento
-                              patientDataStore.setHistoriaClinica(expedienteCompleto, savedHistoria.id)
-                              
-                              // También guardar en localStorage como respaldo
-                              localStorage.setItem('historiaClinicaData', JSON.stringify(expedienteCompleto))
-                              localStorage.setItem('historiaClinicaId', savedHistoria.id)
-                              localStorage.setItem('historiaClinicaWorkflowToken', savedHistoria.workflow_token)
-                              localStorage.setItem('tipoPaciente', formData.tipoPaciente)
-                              localStorage.setItem('planTratamiento', JSON.stringify(planTratamiento))
-                              localStorage.setItem('notasMedico', notasMedico)
-                              localStorage.setItem('odontogramaFinalData', JSON.stringify(odontogramaFinalData))
-                              localStorage.setItem('notasOdontogramaFinal', notasOdontogramaFinal)
-                              localStorage.removeItem('historiaClinicaDraft')
-                              
-                              // Redirigir según el tipo de paciente
-                              switch (formData.tipoPaciente) {
-                                case 'bancario':
-                                  window.location.href = '/autorizacion-consentimiento'
-                                  break
-                                case 'particular':
-                                  window.location.href = '/pagos-particular'
-                                  break
-                                case 'charly':
-                                case 'nomina':
-                                  window.location.href = '/autorizacion-consentimiento'
-                                  break
-                                default:
-                                  window.location.href = '/autorizacion-consentimiento'
-                              }
-                            } else {
-                              alert('❌ Error al guardar la historia clínica. Por favor intenta de nuevo.')
-                            }
-                          } catch (error) {
-                            console.error('Error:', error)
-                            alert('❌ Error al guardar la historia clínica. Por favor intenta de nuevo.')
-                          }
-                        }}
+                        disabled={!nipVerified || !formData.tipoPaciente || guardandoHistoria}
+                        onClick={guardarHistoriaYContinuar}
                         size="lg"
                         className="w-full bg-gradient-to-r from-[#0891B2] to-[#0E7490] hover:from-[#0E7490] hover:to-[#155E75] text-white text-xl py-6 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        ✅ Continuar al Siguiente Paso
+                        {guardandoHistoria ? "Guardando historia clínica..." : "✅ Continuar al Siguiente Paso"}
                       </Button>
                       <p className="text-center text-sm text-gray-600 mt-3">
                         {formData.tipoPaciente === 'bancario' && 'Autorización + Consentimiento → Contrato Bancario → Consentimiento Final'}
@@ -4307,16 +4319,13 @@ export default function HistoriaClinicaNueva() {
                     <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} className="w-full sm:w-auto">
                       <Button
                         type="button"
-                        onClick={() => {
-                          console.log('Enviando historia clínica...', formData)
-                          alert("¡Historia Clínica Completada! 🎉\n\nAhora será redirigido al Contrato de Autorización de Descuentos.")
-                          window.location.href = '/contrato'
-                        }}
+                        onClick={guardarHistoriaYContinuar}
+                        disabled={guardandoHistoria}
                         size="lg"
                         className="w-full sm:w-auto rounded-full px-8 py-6 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-lg shadow-teal-200/50 font-semibold transition-all duration-300"
                       >
                         <Check className="w-5 h-5 mr-2" />
-                        Finalizar
+                        {guardandoHistoria ? "Guardando..." : "Finalizar"}
                       </Button>
                     </motion.div>
                   ) : (
