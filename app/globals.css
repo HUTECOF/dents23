@@ -679,3 +679,45 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Impresión de formatos oficiales (components/print) */
+.print-root {
+  position: fixed;
+  top: 0;
+  left: -20000px;
+  pointer-events: none;
+}
+
+@media print {
+  html:has(body.is-printing),
+  body.is-printing {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body.is-printing > *:not(.print-root) {
+    display: none !important;
+  }
+
+  body.is-printing .print-root {
+    position: static;
+    left: auto;
+  }
+
+  .print-root * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-root .print-sheet {
+    break-after: page;
+    page-break-after: always;
+    break-inside: avoid;
+  }
+
+  .print-root .print-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

@@ -7,11 +7,13 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { AlertCircle, Download, CheckCircle2 } from "lucide-react"
+import { AlertCircle, Download, CheckCircle2, Printer } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { patientDataStore } from "@/lib/patient-data-store"
 import { updateHistoriaClinicaSection } from "@/lib/supabase-helpers"
+import { toAutorizacionPrintData } from "@/lib/print-documents"
+import { ensurePrintFonts, exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
 
 const DOCTORES = [
   "DR. ERICK MANCILLA",
@@ -36,6 +38,7 @@ export default function AutorizacionConsentimientoPage() {
   const printRef = useRef<HTMLDivElement>(null)
   const [showSuccess, setShowSuccess] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
+  const [isPrinting, setIsPrinting] = useState(false)
 
   const [form, setForm] = useState({
     nombreColaborador: "",
@@ -54,6 +57,7 @@ export default function AutorizacionConsentimientoPage() {
     tratamiento: "",
     tratamiento2: "",
     tratamiento3: "",
+    rs: "",
     costoTotal: "",
     pagoSemanal: "",
     noSemanas: "",
@@ -76,6 +80,7 @@ export default function AutorizacionConsentimientoPage() {
   const [errors, setErrors] = useState<{ [k: string]: string }>({})
 
   useEffect(() => {
+    ensurePrintFonts()
     const tx = localStorage.getItem("odontogramaTratamiento") || ""
     const diag = localStorage.getItem("odontogramaDiagnostico") || ""
     const hc = localStorage.getItem("historiaClinicaData")
@@ -143,29 +148,25 @@ export default function AutorizacionConsentimientoPage() {
         alert("No se pudo guardar la autorización y consentimiento en el CRM.")
         return
       }
+      localStorage.setItem("autorizacionConsentimientoData", JSON.stringify(form))
 
-      const { default: jsPDF } = await import("jspdf")
-      const { default: html2canvas } = await import("html2canvas")
-      const el = printRef.current
-      if (!el) return
-      const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: "#ffffff" })
-      const imgData = canvas.toDataURL("image/png")
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "letter" })
-      const pageW = pdf.internal.pageSize.getWidth()
-      const pageH = pdf.internal.pageSize.getHeight()
-      const imgW = pageW
-      const imgH = (canvas.height * pageW) / canvas.width
-      let yPos = 0
-      let remaining = imgH
-      while (remaining > 0) {
-        pdf.addImage(imgData, "PNG", 0, -yPos, imgW, imgH)
-        remaining -= pageH
-        if (remaining > 0) { pdf.addPage(); yPos += pageH }
-      }
-      pdf.save("Autorizacion_Consentimiento.pdf")
+      await exportDocumentsPDF(
+        [{ id: "autorizacion", autorizacion: toAutorizacionPrintData(form) }],
+        "Autorizacion_Consentimiento.pdf",
+      )
       setShowSuccess(true)
     } finally {
       setIsExporting(false)
+    }
+  }
+
+  // Imprime el formato original con lo capturado hasta ahora (las firmas quedan en blanco).
+  const handlePrint = async () => {
+    setIsPrinting(true)
+    try {
+      await printDocuments([{ id: "autorizacion", autorizacion: toAutorizacionPrintData(form) }])
+    } finally {
+      setIsPrinting(false)
     }
   }
 
@@ -258,14 +259,26 @@ export default function AutorizacionConsentimientoPage() {
         <Link href="/">
           <Image src="/dents23-logo-final.png" alt="Dent's 23" width={90} height={30} className="object-contain" />
         </Link>
-        <Button
-          onClick={handleSubmit}
-          disabled={isExporting}
-          className="bg-medical-teal hover:bg-medical-teal/90 text-white flex items-center gap-2"
-        >
-          <Download className="w-4 h-4" />
-          {isExporting ? "Exportando..." : "Exportar PDF"}
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handlePrint}
+            disabled={isPrinting}
+            className="bg-white flex items-center gap-2"
+          >
+            <Printer className="w-4 h-4" />
+            {isPrinting ? "Preparando..." : "Imprimir"}
+          </Button>
+          <Button
+            onClick={handleSubmit}
+            disabled={isExporting}
+            className="bg-medical-teal hover:bg-medical-teal/90 text-white flex items-center gap-2"
+          >
+            <Download className="w-4 h-4" />
+            {isExporting ? "Exportando..." : "Exportar PDF"}
+          </Button>
+        </div>
       </div>
 
       <form onSubmit={handleSubmit}>
@@ -341,8 +354,8 @@ export default function AutorizacionConsentimientoPage() {
                   <span style={{ fontSize: 10, fontWeight: "bold", whiteSpace: "nowrap", paddingBottom: 1 }}>RS</span>
                   <input
                     type="text"
-                    value={form.pagoEfectivo}
-                    onChange={e => handleChange("pagoEfectivo", e.target.value)}
+                    value={form.rs}
+                    onChange={e => handleChange("rs", e.target.value)}
                     style={{ width: 40, borderBottom: "1px solid black", background: "transparent", fontSize: 10, outline: "none", textAlign: "center" }}
                   />
                 </div>
@@ -380,8 +393,8 @@ export default function AutorizacionConsentimientoPage() {
                   <span style={{ fontSize: 10.5, fontWeight: "bold", whiteSpace: "nowrap" }}>PAGO EN EFECTIVO</span>
                   <input
                     type="text"
-                    value={form.personaDesignada}
-                    onChange={e => handleChange("personaDesignada", e.target.value)}
+                    value={form.pagoEfectivo}
+                    onChange={e => handleChange("pagoEfectivo", e.target.value)}
                     style={{ width: 50, borderBottom: "1px solid black", background: "transparent", fontSize: 11, outline: "none", textAlign: "center" }}
                   />
                 </div>

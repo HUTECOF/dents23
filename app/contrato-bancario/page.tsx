@@ -4,11 +4,13 @@ import { useState, useRef, useEffect } from "react"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Download, CheckCircle2 } from "lucide-react"
+import { Download, CheckCircle2, Printer } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { patientDataStore } from "@/lib/patient-data-store"
 import { updateHistoriaClinicaSection } from "@/lib/supabase-helpers"
+import { toContratoPrintData } from "@/lib/print-documents"
+import { ensurePrintFonts, exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
 
 const DOCTORES = [
   "DR. ERICK MANCILLA",
@@ -29,6 +31,7 @@ export default function ContratoBancarioPage() {
   const printRef = useRef<HTMLDivElement>(null)
   const [showSuccess, setShowSuccess] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
+  const [isPrinting, setIsPrinting] = useState(false)
 
   const [form, setForm] = useState({
     // I. Datos del Paciente
@@ -73,6 +76,7 @@ export default function ContratoBancarioPage() {
   const [errors, setErrors] = useState<{ [k: string]: string }>({})
 
   useEffect(() => {
+    ensurePrintFonts()
     const tx = localStorage.getItem("odontogramaTratamiento") || ""
     const diag = localStorage.getItem("odontogramaDiagnostico") || ""
     const hc = localStorage.getItem("historiaClinicaData")
@@ -143,28 +147,23 @@ export default function ContratoBancarioPage() {
         return
       }
 
-      const { default: jsPDF } = await import("jspdf")
-      const { default: html2canvas } = await import("html2canvas")
-      const el = printRef.current
-      if (!el) return
-      const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: "#ffffff" })
-      const imgData = canvas.toDataURL("image/png")
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "letter" })
-      const pageW = pdf.internal.pageSize.getWidth()
-      const pageH = pdf.internal.pageSize.getHeight()
-      const imgW = pageW
-      const imgH = (canvas.height * pageW) / canvas.width
-      let yPos = 0
-      let remaining = imgH
-      while (remaining > 0) {
-        pdf.addImage(imgData, "PNG", 0, -yPos, imgW, imgH)
-        remaining -= pageH
-        if (remaining > 0) { pdf.addPage(); yPos += pageH }
-      }
-      pdf.save("Contrato_Prestacion_Servicios_Odontologicos.pdf")
+      await exportDocumentsPDF(
+        [{ id: "contrato", contrato: toContratoPrintData(form) }],
+        "Contrato_Prestacion_Servicios_Odontologicos.pdf",
+      )
       setShowSuccess(true)
     } finally {
       setIsExporting(false)
+    }
+  }
+
+  // Imprime el contrato original con lo capturado hasta ahora (las firmas quedan en blanco).
+  const handlePrint = async () => {
+    setIsPrinting(true)
+    try {
+      await printDocuments([{ id: "contrato", contrato: toContratoPrintData(form) }])
+    } finally {
+      setIsPrinting(false)
     }
   }
 
@@ -227,10 +226,16 @@ export default function ContratoBancarioPage() {
         <Link href="/">
           <Image src="/dents23-logo-final.png" alt="Dent's 23" width={100} height={34} className="object-contain" />
         </Link>
-        <Button onClick={handleSubmit} disabled={isExporting} className="bg-medical-teal hover:bg-medical-teal/90 text-white flex items-center gap-2">
-          <Download className="w-4 h-4" />
-          {isExporting ? "Exportando..." : "Exportar PDF"}
-        </Button>
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" onClick={handlePrint} disabled={isPrinting} className="bg-white flex items-center gap-2">
+            <Printer className="w-4 h-4" />
+            {isPrinting ? "Preparando..." : "Imprimir"}
+          </Button>
+          <Button onClick={handleSubmit} disabled={isExporting} className="bg-medical-teal hover:bg-medical-teal/90 text-white flex items-center gap-2">
+            <Download className="w-4 h-4" />
+            {isExporting ? "Exportando..." : "Exportar PDF"}
+          </Button>
+        </div>
       </div>
 
       <form onSubmit={handleSubmit}>

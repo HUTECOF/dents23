@@ -7,15 +7,26 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Heart, Shield, Users, Settings, AlertCircle } from "lucide-react"
+import { Heart, Shield, Users, Settings, AlertCircle, Printer } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { patientDataStore } from "@/lib/patient-data-store"
-import { generatePatientPDF } from "@/lib/pdf-generator"
+import { toAutorizacionPrintData } from "@/lib/print-documents"
+import { exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
 import VerificationAnimation from "@/components/verification-animation"
 import { saveConsentimiento } from "@/lib/supabase-helpers"
 import { supabase } from "@/lib/supabase"
 import VideoIntro from "@/components/video-intro-simple"
+
+const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+
+const leerJSON = (key: string) => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "{}")
+  } catch {
+    return {}
+  }
+}
 
 export default function ConsentimientoPage() {
   const [showVideoIntro, setShowVideoIntro] = useState(true)
@@ -34,6 +45,39 @@ export default function ConsentimientoPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showSuccess, setShowSuccess] = useState(false)
   const [showVerification, setShowVerification] = useState(false)
+  const [isPrinting, setIsPrinting] = useState(false)
+
+  // El consentimiento se imprime en el formato oficial "Autorización actualizada con consentimiento",
+  // con lo capturado en la autorización y en esta pantalla.
+  const consentimientoDocumento = () => {
+    const autorizacion = leerJSON("autorizacionConsentimientoData")
+    const nombre = formData.nombrePacienteFirma || formData.nombrePaciente
+    const [anio, mes, dia] = formData.fechaAutorizacion.split("-")
+    const capturado: Record<string, string> = {}
+    if (nombre) capturado.nombrePacienteConsentimiento = nombre
+    if (formData.nombrePaciente) capturado.nombrePaciente = formData.nombrePaciente
+    if (anio && mes && dia) {
+      capturado.diaAutorizacion = String(Number(dia))
+      capturado.mesAutorizacion = MESES[Number(mes) - 1] || mes
+      capturado.anioAutorizacion = anio
+    }
+    return {
+      id: "autorizacion" as const,
+      autorizacion: toAutorizacionPrintData(
+        { ...autorizacion, ...capturado },
+        { historia: leerJSON("historiaClinicaData") },
+      ),
+    }
+  }
+
+  const handlePrint = async () => {
+    setIsPrinting(true)
+    try {
+      await printDocuments([consentimientoDocumento()])
+    } finally {
+      setIsPrinting(false)
+    }
+  }
 
   const handleInputChange = (name: string, value: string) => {
     setFormData(prev => ({ ...prev, [name]: value }))
@@ -115,12 +159,13 @@ export default function ConsentimientoPage() {
     }
   }
 
-  const handleVerificationComplete = () => {
-    // Obtener todos los datos
-    const allData = patientDataStore.getAllData()
-    
-    // Generar PDF
-    generatePatientPDF(allData)
+  const handleVerificationComplete = async () => {
+    // Descargar el consentimiento en el formato oficial
+    try {
+      await exportDocumentsPDF([consentimientoDocumento()], "Autorizacion_Consentimiento.pdf")
+    } catch (error) {
+      console.error("No se pudo generar el PDF del consentimiento:", error)
+    }
     
     // Mostrar mensaje de éxito
     setShowVerification(false)
@@ -482,7 +527,18 @@ export default function ConsentimientoPage() {
                   </div>
                 </section>
 
-                <div className="flex justify-center pt-6">
+                <div className="flex flex-col-reverse sm:flex-row justify-center gap-3 pt-6">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    onClick={handlePrint}
+                    disabled={isPrinting}
+                    className="font-medium text-base sm:text-lg px-6 w-full sm:w-auto"
+                  >
+                    <Printer className="w-5 h-5 mr-2" />
+                    {isPrinting ? "Preparando..." : "Imprimir consentimiento"}
+                  </Button>
                   <Button 
                     type="submit"
                     size="lg" 

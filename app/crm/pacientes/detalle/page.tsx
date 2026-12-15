@@ -29,6 +29,8 @@ import { NuevaCitaDialog } from "@/components/nueva-cita-dialog"
 import { NuevoPagoDialog } from "@/components/nuevo-pago-dialog"
 import { NuevoTratamientoDialog } from "@/components/nuevo-tratamiento-dialog"
 import { ExpedienteCompleto } from "@/components/expediente-completo"
+import { PrintActions } from "@/components/print/print-actions"
+import { buildPatientPrintDocuments } from "@/lib/print-documents"
 import { isAuthenticated } from "@/lib/auth-helpers"
 
 function SiNoItem({ label, value, detail }: { label: string; value?: string; detail?: string }) {
@@ -252,7 +254,10 @@ export default function PacienteDetallesPage() {
               </div>
 
               {/* Acciones */}
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <PrintActions
+                  {...buildPatientPrintDocuments({ paciente, historia: historiaClinica, contrato })}
+                />
                 <Button 
                   onClick={() => setIsCitaDialogOpen(true)}
                   className="h-11 rounded-2xl bg-[#8dd8ff] px-5 font-semibold text-[#12313d] hover:bg-[#b4e7ff]"
