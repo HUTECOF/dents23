@@ -11,7 +11,7 @@ import { Heart, Shield, Users, Settings, AlertCircle, Printer, Download, Loader2
 import Link from "next/link"
 import Image from "next/image"
 import { patientDataStore } from "@/lib/patient-data-store"
-import { buildRegistroPrintDocuments } from "@/lib/print-documents"
+import { PRINT_DOCUMENT_LABELS, buildRegistroPrintDocuments } from "@/lib/print-documents"
 import { isModoPrueba, salirModoPrueba } from "@/lib/modo-prueba"
 import { RegistroBanner } from "@/components/registro-banner"
 import { ensurePrintFonts, exportDocumentsPDF, printDocuments } from "@/components/print/print-service"
@@ -254,8 +254,7 @@ export default function ConsentimientoPage() {
               {isExporting ? "Generando PDF..." : "Descargar PDF"}
             </Button>
             <p className="text-xs text-muted-foreground">
-              Historia clínica, autorización con consentimiento
-              {typeof window !== "undefined" && localStorage.getItem("contratoBancarioData") ? " y contrato" : ""}.
+              Incluye: {documentosFinales().map(d => PRINT_DOCUMENT_LABELS[d.id].titulo).join(" · ")}
             </p>
             <Button onClick={finalizar} variant="ghost" className="mt-2">
               Finalizar y registrar otro paciente

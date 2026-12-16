@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -25,6 +25,14 @@ export default function PagosParticular() {
 
   const [enviado, setEnviado] = useState(false)
 
+  // Nombre del paciente desde la historia clínica
+  useEffect(() => {
+    try {
+      const hc = JSON.parse(localStorage.getItem("historiaClinicaData") || "{}")
+      if (hc.nombre) setFormData(prev => ({ ...prev, nombrePaciente: prev.nombrePaciente || hc.nombre }))
+    } catch {}
+  }, [])
+
   const handleSubmit = async () => {
     // Validar campos requeridos
     if (!formData.nombrePaciente || !formData.montoTotal || !formData.metodoPago) {
@@ -48,9 +56,10 @@ export default function PagosParticular() {
     
     setEnviado(true)
     
-    // Redirigir después de 2 segundos
+    // Paciente particular: va directo al consentimiento informado
+    // (nunca a la autorización de descuentos vía nómina).
     setTimeout(() => {
-      router.push('/contrato')
+      router.push('/consentimiento')
     }, 2000)
   }
 
@@ -64,7 +73,7 @@ export default function PagosParticular() {
         >
           <CheckCircle2 className="w-24 h-24 text-green-500 mx-auto mb-4" />
           <h2 className="text-3xl font-bold text-green-900 mb-2">¡Información Guardada!</h2>
-          <p className="text-lg text-gray-600">Redirigiendo al contrato...</p>
+          <p className="text-lg text-gray-600">Redirigiendo al consentimiento informado...</p>
         </motion.div>
       </div>
     )

@@ -170,6 +170,41 @@ export function AutorizacionSheet({ data }: { data: AutorizacionPrintData }) {
   )
 }
 
+// Solo el consentimiento informado, recortado del mismo PDF original (sin la autorización
+// de descuentos vía nómina). Es lo que se imprime para pacientes particulares.
+const CONSENT_DESDE = 563 // pt del original: justo debajo de "NOMBRE / FIRMA" de la autorización
+const CONSENT_HASTA = 752 // pt del original: debajo de la línea de la penalización
+const CONSENT_TOP = 40 // pt: posición en la hoja (mismo margen superior que el original)
+
+export function ConsentimientoSheet({ data }: { data: AutorizacionPrintData }) {
+  const y = (original: number) => original - CONSENT_DESDE
+  return (
+    <div className="print-sheet" style={PAGE_STYLE}>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: `${CONSENT_TOP}pt`,
+          width: "612pt",
+          height: `${CONSENT_HASTA - CONSENT_DESDE}pt`,
+          overflow: "hidden",
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/formatos/autorizacion-consentimiento.svg"
+          alt=""
+          style={{ position: "absolute", left: 0, top: `-${CONSENT_DESDE}pt`, width: "612pt", height: "792pt" }}
+        />
+        <Fill x0={132} x1={340} y={y(681)} size={9.5} value={data.nombrePacienteConsentimiento} align="center" />
+        <Fill x0={171} x1={206} y={y(702)} size={9.5} value={data.diaAutorizacion} align="center" />
+        <Fill x0={245} x1={325} y={y(702)} size={9.5} value={data.mesAutorizacion} align="center" />
+        <Fill x0={364} x1={417} y={y(702)} size={9.5} value={data.anioAutorizacion} align="center" />
+      </div>
+    </div>
+  )
+}
+
 /* ───────────── Contrato de prestación de servicios ───────────── */
 
 const BODY: CSSProperties = { fontFamily: CAMBRIA, fontSize: "11pt", lineHeight: 1.35 }
@@ -1102,6 +1137,8 @@ export function PrintDocumentsView({ documentos, onReady }: { documentos: PrintD
           <HistoriaClinicaSheet key={i} data={doc.historia} onReady={marcarListo} />
         ) : doc.id === "autorizacion" && doc.autorizacion ? (
           <AutorizacionSheet key={i} data={doc.autorizacion} />
+        ) : doc.id === "consentimiento" && doc.autorizacion ? (
+          <ConsentimientoSheet key={i} data={doc.autorizacion} />
         ) : doc.id === "contrato" && doc.contrato ? (
           <ContratoSheet key={i} data={doc.contrato} onReady={marcarListo} />
         ) : null,

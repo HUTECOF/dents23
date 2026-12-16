@@ -64,7 +64,7 @@ export interface ContratoPrintData {
   medicoLlena: string
 }
 
-export type PrintDocumentId = "historia" | "autorizacion" | "contrato"
+export type PrintDocumentId = "historia" | "autorizacion" | "consentimiento" | "contrato"
 
 export interface PrintDocument {
   id: PrintDocumentId
@@ -82,11 +82,22 @@ export const PRINT_DOCUMENT_LABELS: Record<PrintDocumentId, { titulo: string; de
     titulo: "Autorización de descuentos y consentimiento informado",
     detalle: "1 hoja carta · formato original",
   },
+  consentimiento: {
+    titulo: "Consentimiento informado",
+    detalle: "1 hoja carta · sin autorización de descuentos (paciente particular)",
+  },
   contrato: {
     titulo: "Contrato de prestación de servicios odontológicos",
     detalle: "Hojas carta · formato original",
   },
 }
+
+// Los pacientes particulares nunca firman la autorización de descuentos vía nómina:
+// solo se les imprime el consentimiento informado.
+export const esParticular = (tipoPaciente: unknown) => String(tipoPaciente || "").toLowerCase() === "particular"
+
+const consentimientoOAutorizacion = (particular: boolean): PrintDocumentId =>
+  particular ? "consentimiento" : "autorizacion"
 
 const text = (...values: unknown[]) => {
   for (const value of values) {
@@ -202,18 +213,20 @@ export function buildPatientPrintDocuments(input: {
 
   const autorizacionSeccion = datos.autorizacionConsentimiento || datos.contrato
   const contratoSeccion = datos.contratoBancario
+  const particular = esParticular(historiaCapturada.tipoPaciente || input.historia?.tipo_paciente)
+  const consentimientoId = consentimientoOAutorizacion(particular)
 
   return {
     documentos: [
       { id: "historia", historia: toHistoriaPrintData(datos, historiaCapturada) },
-      { id: "autorizacion", autorizacion: toAutorizacionPrintData(autorizacionSeccion, fallback) },
+      { id: consentimientoId, autorizacion: toAutorizacionPrintData(autorizacionSeccion, fallback) },
       { id: "contrato", contrato: toContratoPrintData(contratoSeccion, fallback) },
     ] as PrintDocument[],
     capturados: {
       historia: Boolean(datos.historiaClinica || input.historia),
-      autorizacion: Boolean(autorizacionSeccion || input.contrato),
+      [consentimientoId]: Boolean(autorizacionSeccion || input.contrato || datos.consentimiento),
       contrato: Boolean(contratoSeccion),
-    } as Record<PrintDocumentId, boolean>,
+    } as Partial<Record<PrintDocumentId, boolean>>,
   }
 }
 
@@ -229,14 +242,15 @@ const leerLocal = (key: string): AnyRecord => {
 // con consentimiento y, si se llenó, el contrato). `autorizacion` sobrescribe campos capturados.
 export function buildRegistroPrintDocuments(autorizacion: AnyRecord = {}): PrintDocument[] {
   const historia = leerLocal("historiaClinicaData")
+  const particular = esParticular(localStorage.getItem("tipoPaciente") || historia.tipoPaciente)
   const docs: PrintDocument[] = [
     { id: "historia", historia: toHistoriaPrintData({}, historia) },
     {
-      id: "autorizacion",
+      id: consentimientoOAutorizacion(particular),
       autorizacion: toAutorizacionPrintData({ ...leerLocal("autorizacionConsentimientoData"), ...autorizacion }, { historia }),
     },
   ]
-  if (localStorage.getItem("contratoBancarioData")) {
+  if (!particular && localStorage.getItem("contratoBancarioData")) {
     docs.push({ id: "contrato", contrato: toContratoPrintData(leerLocal("contratoBancarioData"), { historia }) })
   }
   return docs
